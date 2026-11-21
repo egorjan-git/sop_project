@@ -11,7 +11,8 @@ import (
 )
 
 type PostgresStore struct {
-	db *sql.DB
+	db        *sql.DB
+	liveRunID int64
 }
 
 func NewPostgresStore(db *sql.DB) *PostgresStore {
@@ -393,6 +394,37 @@ func (s *PostgresStore) savePage(
 		return collector.SaveResult{}, fmt.Errorf(
 			"save progress: %w", err,
 		)
+	}
+
+	if s.liveRunID != 0 {
+		if metadata == nil || runID.Valid {
+			return collector.SaveResult{}, fmt.Errorf("invalid checkpoint metadata for a live run")
+		}
+		recorded, err := tx.ExecContext(ctx, `
+			UPDATE zulip.sync_runs
+			SET processed_pages = processed_pages + 1,
+			    fetched_messages = fetched_messages + $2,
+			    selected_messages = selected_messages + $3,
+			    inserted_messages = inserted_messages + $4,
+			    updated_messages = updated_messages + $5,
+			    history_limited = CASE
+			        WHEN $6::boolean THEN true
+			        WHEN $7::boolean THEN COALESCE(history_limited, false)
+			        ELSE history_limited
+			    END,
+			    status = CASE WHEN $8::boolean THEN 'completed' ELSE status END,
+			    finished_at = CASE WHEN $8::boolean THEN now() ELSE finished_at END,
+			    error_summary = CASE WHEN $8::boolean THEN NULL ELSE error_summary END
+			WHERE run_id = $1 AND scope_id = $9 AND status = 'running'
+		`, s.liveRunID, metadata.FetchedMessages, len(messages), result.Inserted, result.Updated,
+			metadata.HistoryLimited, metadata.PreviousCursor == "", progress.Done, scope)
+		if err != nil {
+			return collector.SaveResult{}, fmt.Errorf("save live run statistics: %w", err)
+		}
+		count, err := recorded.RowsAffected()
+		if err != nil || count != 1 {
+			return collector.SaveResult{}, fmt.Errorf("save live run statistics: updated %d runs: %v", count, err)
+		}
 	}
 
 	// счётчики обновляем только для управляемых запусков

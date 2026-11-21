@@ -6,12 +6,13 @@ import "context"
 type PageMetadata struct {
 	PreviousCursor string
 
-	// количество сообщений до фильтрации студентов
+	// количество сообщений до фильтрации по периоду или автору
 	FetchedMessages int
 
 	// максимальный ID среди всех сообщений страницы
 	// ноль означает, что страница не содержала сообщений
 	MaxSeenMessageID int64
+	HistoryLimited   bool
 }
 
 // дополнительный интерфейс для хранилищ
@@ -30,7 +31,7 @@ func buildPageMetadata(
 	page Page,
 	previousCursor string,
 ) PageMetadata {
-	var maxID int64
+	maxID := page.MaxSeenMessageID
 
 	// учитываем все сообщения страницы до фильтрации авторов
 	for _, msg := range page.Messages {
@@ -41,7 +42,8 @@ func buildPageMetadata(
 
 	return PageMetadata{
 		PreviousCursor:   previousCursor,
-		FetchedMessages:  len(page.Messages),
+		FetchedMessages:  len(page.Messages) + page.FetchedOutsideScope,
 		MaxSeenMessageID: maxID,
+		HistoryLimited:   page.HistoryLimited,
 	}
 }

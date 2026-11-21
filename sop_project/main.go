@@ -27,6 +27,7 @@ const usage = `Usage:
   go run . import-snapshots -xlsx FILE -id SOURCE_ID [-title TITLE] [-dry-run]
   go run . export-snapshots -format csv|json -out FILE
   go run . catalog-links -sources FILE [-candidates-out FILE | -review FILE -source SOURCE [-dry-run]]
+  go run . student-history -h
 Set DATABASE_URL to connect to PostgreSQL.`
 
 func main() {
@@ -55,6 +56,8 @@ func run(ctx context.Context, args []string) error {
 		err = exportSnapshots(ctx, args[1:])
 	case "catalog-links":
 		err = importCatalogLinks(ctx, args[1:])
+	case "student-history":
+		err = studentHistory(ctx, args[1:])
 	default:
 		return fmt.Errorf("unknown command %q; use -h", args[0])
 	}
@@ -68,7 +71,7 @@ func importCatalog(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("import", flag.ContinueOnError)
 	sheet := flags.String("sheet", "", "Google spreadsheet ID or URL")
 	a1Range := flags.String("range", "", "Google Sheets A1 range starting at the header row")
-	file := flags.String("file", "", "local UTF-8 CSV fixture instead of Google Sheets")
+	file := flags.String("file", "", "local UTF-8 CSV")
 	source := flags.String("source", "", "stable identifier of the source")
 	dryRun := flags.Bool("dry-run", false, "validate the source without connecting to PostgreSQL")
 	if err := flags.Parse(args); err != nil {

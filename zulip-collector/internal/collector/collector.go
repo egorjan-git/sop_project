@@ -23,16 +23,14 @@ type Message struct {
 	EditedAt  *time.Time `json:"edited_at,omitempty"`
 }
 
-type Membership struct {
-	UserID  int64 `json:"user_id"`
-	GroupID int64 `json:"group_id"`
-}
-
 // Page одна порция сообщений от источника
 type Page struct {
-	Messages   []Message
-	NextCursor string
-	Done       bool
+	Messages            []Message
+	NextCursor          string
+	Done                bool
+	FetchedOutsideScope int
+	MaxSeenMessageID    int64
+	HistoryLimited      bool
 }
 
 // MessageSource независимо от Zulip и JSON
@@ -71,31 +69,16 @@ type MessageStore interface {
 }
 
 type Stats struct {
-	Pages    int
-	Selected int
-	Inserted int
-	Updated  int
+	Pages          int
+	Selected       int
+	Inserted       int
+	Updated        int
+	HistoryLimited bool
 }
 
 type Collector struct {
 	Source MessageSource
 	Store  MessageStore
-}
-
-// TargetAuthors определяет целевых пользователей
-func TargetAuthors(
-	memberships []Membership,
-	targetGroups map[int64]bool,
-) map[int64]bool {
-	authors := make(map[int64]bool)
-
-	for _, membership := range memberships {
-		if targetGroups[membership.GroupID] {
-			authors[membership.UserID] = true
-		}
-	}
-
-	return authors
 }
 
 // Sync обрабатывает доступные сообщения постранично
@@ -136,7 +119,7 @@ func (c *Collector) Sync(
 
 		selected := make([]Message, 0)
 		for _, msg := range page.Messages {
-			if authors[msg.AuthorID] {
+			if authors == nil || authors[msg.AuthorID] {
 				selected = append(selected, msg)
 			}
 		}
@@ -175,6 +158,7 @@ func (c *Collector) Sync(
 		stats.Selected += len(selected)
 		stats.Inserted += result.Inserted
 		stats.Updated += result.Updated
+		stats.HistoryLimited = stats.HistoryLimited || metadata.HistoryLimited
 
 		progress = next
 	}
