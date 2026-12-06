@@ -17,7 +17,8 @@ const historyUsage = `student-history commands:
   student-history create [-cohort COHORT]
   student-history link-zulip -student ID -user ZULIP_USER_ID
   student-history link-sheet -student ID -book BOOK_ID -sheet TAB_ID -column N -value VALUE [-header-row N]
-  student-history show -student ID [-out FILE]`
+  student-history import-links -file FILE [-dry-run]
+  student-history show (-student ID | -user ZULIP_USER_ID) [-out FILE]`
 
 func studentHistory(ctx context.Context, args []string) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
@@ -85,21 +86,62 @@ func studentHistory(ctx context.Context, args []string) error {
 			fmt.Printf("student=%d sheet=%d row=%d\n", *studentID, *sheetID, row)
 		}
 		return err
-	case "show":
-		studentID := flags.Int64("student", 0, "student ID")
-		out := flags.String("out", "", "new JSON file (defaults to stdout)")
+	case "import-links":
+		path := flags.String("file", "", "JSON file with reviewed student links")
+		dryRun := flags.Bool("dry-run", false, "validate the batch and roll back all changes")
 		if err := parseHistoryFlags(flags, args[1:]); err != nil {
 			return err
 		}
-		if *studentID <= 0 {
-			return errors.New("provide a positive -student ID")
+		if *path == "" {
+			return errors.New("provide -file")
+		}
+		file, err := os.Open(*path)
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		var manifest history.RegistryImport
+		decoder := json.NewDecoder(file)
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&manifest); err != nil {
+			return fmt.Errorf("read reviewed student links: %w", err)
+		}
+		if err := decoder.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {
+			return errors.New("expected a single JSON object with reviewed student links")
 		}
 		db, err := openDB(ctx)
 		if err != nil {
 			return err
 		}
 		defer db.Close()
-		result, err := history.Load(ctx, db, *studentID)
+		stats, err := history.ImportRegistry(ctx, db, manifest, *dryRun)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("students=%d zulip_links=%d sheet_links=%d dry_run=%t\n",
+			stats.Students, stats.ZulipLinks, stats.SheetLinks, *dryRun)
+		return nil
+	case "show":
+		studentID := flags.Int64("student", 0, "student ID")
+		userID := flags.Int64("user", 0, "Zulip author_id from the message export")
+		out := flags.String("out", "", "new JSON file (defaults to stdout)")
+		if err := parseHistoryFlags(flags, args[1:]); err != nil {
+			return err
+		}
+		if *studentID < 0 || *userID < 0 || (*studentID == 0) == (*userID == 0) {
+			return errors.New("provide exactly one positive -student or -user ID")
+		}
+		db, err := openDB(ctx)
+		if err != nil {
+			return err
+		}
+		defer db.Close()
+		var result history.History
+		if *userID > 0 {
+			result, err = history.LoadByZulipUser(ctx, db, *userID)
+		} else {
+			result, err = history.Load(ctx, db, *studentID)
+		}
 		if err != nil {
 			return err
 		}

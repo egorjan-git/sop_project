@@ -6,4 +6,5 @@ BEGIN;
 \ir ../zulip-collector/migrations/002_sync_targets.sql
 \ir ../zulip-collector/migrations/003_page_progress.sql
 \ir ../database/migrations/001_integration.sql
+\ir ../database/migrations/002_student_registry_ids.sql
 COMMIT;

@@ -8,6 +8,14 @@ import (
 )
 
 func Load(ctx context.Context, db *sql.DB, studentID int64) (History, error) {
+	return load(ctx, db, studentID, 0)
+}
+
+func LoadByZulipUser(ctx context.Context, db *sql.DB, userID int64) (History, error) {
+	return load(ctx, db, 0, userID)
+}
+
+func load(ctx context.Context, db *sql.DB, studentID, userID int64) (History, error) {
 	result := History{
 		Accounts: []Account{},
 		Messages: []Message{},
@@ -18,6 +26,17 @@ func Load(ctx context.Context, db *sql.DB, studentID int64) (History, error) {
 		return result, err
 	}
 	defer tx.Rollback()
+	if userID > 0 {
+		err = tx.QueryRowContext(ctx, `
+			SELECT student_id FROM integration.zulip_student_links WHERE zulip_user_id = $1
+		`, userID).Scan(&studentID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return result, fmt.Errorf("Zulip account %d has no confirmed student link", userID)
+		}
+		if err != nil {
+			return result, err
+		}
+	}
 	err = tx.QueryRowContext(ctx, `
 		SELECT student_id, COALESCE(cohort_code, '') FROM integration.students WHERE student_id = $1
 	`, studentID).Scan(&result.Student.ID, &result.Student.Cohort)
